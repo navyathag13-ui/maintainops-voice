@@ -9,7 +9,8 @@ export function buildBackend(cfg: Config): { backend: MaintenanceBackend; label:
   if (cfg.backend === "odoo") {
     return { backend: new OdooBackend(new OdooRpc(cfg.odooUrl, cfg.odooDb, cfg.odooUser, cfg.odooPassword)), label: `odoo ${cfg.odooUrl}/${cfg.odooDb}` };
   }
-  return { backend: new MaintainOpsClient(cfg.maintainopsUrl), label: `maintainops ${cfg.maintainopsUrl}` };
+  const credentials = cfg.maintainopsPassword ? { username: cfg.maintainopsUser, password: cfg.maintainopsPassword } : null;
+  return { backend: new MaintainOpsClient(cfg.maintainopsUrl, credentials), label: `maintainops ${cfg.maintainopsUrl} as ${cfg.maintainopsUser}` };
 }
 
 export interface Providers {

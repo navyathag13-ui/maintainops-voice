@@ -65,11 +65,48 @@ export interface MaintenanceBackend {
   createMaintenanceLog(body: MaintenanceLogCreate): Promise<CreateLogResult>;
 }
 
+export interface MaintainOpsCredentials {
+  username: string;
+  password: string;
+}
+
+// Signs in through MaintainOps' OAuth2 password flow and sends the bearer
+// token on every call. The voice agent uses a technician account: it can log
+// maintenance but the API itself refuses anything an admin would do.
 export class MaintainOpsClient implements MaintenanceBackend {
-  constructor(private baseUrl: string, private fetchImpl: typeof fetch = fetch) {}
+  private token: string | null = null;
+
+  constructor(
+    private baseUrl: string,
+    private credentials: MaintainOpsCredentials | null = null,
+    private fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  private async signIn(): Promise<string> {
+    if (!this.credentials) throw new Error("MaintainOps needs MAINTAINOPS_USER and MAINTAINOPS_PASSWORD");
+    const res = await this.fetchImpl(`${this.baseUrl}/auth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ username: this.credentials.username, password: this.credentials.password }).toString(),
+    });
+    if (!res.ok) throw new Error(`MaintainOps sign-in failed: ${res.status}`);
+    this.token = ((await res.json()) as { access_token: string }).access_token;
+    return this.token;
+  }
+
+  // One retry with a fresh token covers an expired one; a second 401 is real.
+  private async send(path: string, init: RequestInit = {}): Promise<Response> {
+    const call = (token: string) =>
+      this.fetchImpl(`${this.baseUrl}${path}`, {
+        ...init,
+        headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${token}` },
+      });
+    const res = await call(this.token ?? (await this.signIn()));
+    return res.status === 401 ? call(await this.signIn()) : res;
+  }
 
   private async getJson<T>(path: string): Promise<T> {
-    const res = await this.fetchImpl(`${this.baseUrl}${path}`);
+    const res = await this.send(path);
     if (!res.ok) throw new Error(`MaintainOps GET ${path} failed: ${res.status}`);
     return (await res.json()) as T;
   }
@@ -87,7 +124,7 @@ export class MaintainOpsClient implements MaintenanceBackend {
   }
 
   async createMaintenanceLog(body: MaintenanceLogCreate): Promise<CreateLogResult> {
-    const res = await this.fetchImpl(`${this.baseUrl}/maintenance-logs`, {
+    const res = await this.send("/maintenance-logs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ equipment_id: body.equipment_id, description: body.description, parts_used: body.parts_used }),

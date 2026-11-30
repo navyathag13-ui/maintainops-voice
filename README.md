@@ -368,11 +368,13 @@ npm run build && npm start
 
 **Development:** run `npm run dev` (API) and `npm run dev:web` (Vite on :5174).
 
+MaintainOps requires sign-in, so set `MAINTAINOPS_USER` (default `technician`) and `MAINTAINOPS_PASSWORD` in `.env`. A technician account can log maintenance but cannot edit parts or equipment, and the API enforces that.
+
 **Tests:** the live tests run only when their URL is set.
 
 ```bash
 npm test
-MAINTAINOPS_URL=http://localhost:8000 npm test
+MAINTAINOPS_URL=http://localhost:8000 MAINTAINOPS_PASSWORD=<technician password> npm test
 ODOO_URL=http://localhost:8069 npm test
 ```
 

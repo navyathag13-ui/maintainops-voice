@@ -124,13 +124,50 @@ describe("submit_log", () => {
   });
 });
 
+const CREDS = { username: "technician", password: "pw" };
+
+// Answers the sign-in call itself and hands every other request to `inner`.
+function withLogin(inner: typeof fetch, tokens = ["t1", "t2"]): typeof fetch {
+  return (async (url: string, init?: RequestInit) => {
+    if (String(url).endsWith("/auth/token")) {
+      return new Response(JSON.stringify({ access_token: tokens.shift() }), { status: 200 });
+    }
+    return inner(url, init);
+  }) as unknown as typeof fetch;
+}
+
 describe("MaintainOpsClient", () => {
+  it("signs in once and sends the bearer token on every call", async () => {
+    const auth: string[] = [];
+    const fakeFetch = (async (_url: string, init: RequestInit) => {
+      auth.push((init.headers as Record<string, string>).Authorization);
+      return new Response("[]", { status: 200 });
+    }) as unknown as typeof fetch;
+    const client = new MaintainOpsClient("http://x", CREDS, withLogin(fakeFetch));
+    await client.listParts();
+    await client.listEquipment();
+    expect(auth).toEqual(["Bearer t1", "Bearer t1"]);
+  });
+  it("signs in again once when the token has expired", async () => {
+    const auth: string[] = [];
+    const fakeFetch = (async (_url: string, init: RequestInit) => {
+      const header = (init.headers as Record<string, string>).Authorization;
+      auth.push(header);
+      return new Response("[]", { status: header === "Bearer t1" ? 401 : 200 });
+    }) as unknown as typeof fetch;
+    expect(await new MaintainOpsClient("http://x", CREDS, withLogin(fakeFetch)).listParts()).toEqual([]);
+    expect(auth).toEqual(["Bearer t1", "Bearer t2"]);
+  });
+  it("refuses to call MaintainOps without credentials", async () => {
+    const fakeFetch = (async () => new Response("[]")) as unknown as typeof fetch;
+    await expect(new MaintainOpsClient("http://x", null, fakeFetch).listParts()).rejects.toThrow("MAINTAINOPS_PASSWORD");
+  });
   it("parses a 400 insufficient-stock response including shortfalls", async () => {
     const fakeFetch = (async () =>
       new Response(JSON.stringify({ detail: "Insufficient stock for: part 4", shortfalls: [{ part_id: 4, requested: 3, available: 1 }] }), {
         status: 400,
       })) as unknown as typeof fetch;
-    const client = new MaintainOpsClient("http://x", fakeFetch);
+    const client = new MaintainOpsClient("http://x", CREDS, withLogin(fakeFetch));
     expect(await client.createMaintenanceLog({ equipment_id: 1, description: "d", parts_used: [] })).toEqual({
       ok: false,
       status: 400,
@@ -144,14 +181,14 @@ describe("MaintainOpsClient", () => {
       sent = JSON.parse(String(init.body));
       return new Response(JSON.stringify({ id: 1 }), { status: 201 });
     }) as unknown as typeof fetch;
-    await new MaintainOpsClient("http://x", fakeFetch).createMaintenanceLog({
+    await new MaintainOpsClient("http://x", CREDS, withLogin(fakeFetch)).createMaintenanceLog({
       equipment_id: 1, description: "d", parts_used: [], duration_minutes: 30, technician_id: 8,
     });
     expect(sent).toEqual({ equipment_id: 1, description: "d", parts_used: [] });
   });
   it("parses a 404", async () => {
     const fakeFetch = (async () => new Response(JSON.stringify({ detail: "Equipment 999 not found" }), { status: 404 })) as unknown as typeof fetch;
-    const r = await new MaintainOpsClient("http://x", fakeFetch).createMaintenanceLog({ equipment_id: 999, description: "d", parts_used: [] });
+    const r = await new MaintainOpsClient("http://x", CREDS, withLogin(fakeFetch)).createMaintenanceLog({ equipment_id: 999, description: "d", parts_used: [] });
     expect(r).toMatchObject({ ok: false, status: 404, detail: "Equipment 999 not found" });
   });
 });

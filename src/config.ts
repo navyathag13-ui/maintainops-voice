@@ -19,6 +19,9 @@ export function getConfig() {
     // Which maintenance system logs are written to: "maintainops" or "odoo".
     backend: (process.env.BACKEND ?? "maintainops") as "maintainops" | "odoo",
     maintainopsUrl: process.env.MAINTAINOPS_URL ?? "http://localhost:8000",
+    // A technician login: enough to log maintenance, not to edit parts or equipment.
+    maintainopsUser: process.env.MAINTAINOPS_USER ?? "technician",
+    maintainopsPassword: process.env.MAINTAINOPS_PASSWORD ?? "",
     odooUrl: process.env.ODOO_URL ?? "http://localhost:8069",
     odooDb: process.env.ODOO_DB ?? "voice",
     odooUser: process.env.ODOO_USER ?? "admin",

@@ -8,7 +8,10 @@ import { newSessionState, proposeLog, submitLog } from "../src/tools.js";
 const url = process.env.MAINTAINOPS_URL;
 
 describe.skipIf(!url)("against a live MaintainOps", () => {
-  const api = new MaintainOpsClient(url!);
+  const api = new MaintainOpsClient(url!, {
+    username: process.env.MAINTAINOPS_USER ?? "technician",
+    password: process.env.MAINTAINOPS_PASSWORD ?? "",
+  });
 
   it("resolves seeded equipment and parts by spoken name", async () => {
     const state = newSessionState();
